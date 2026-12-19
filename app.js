@@ -4,7 +4,6 @@
 
   const KEY = 'baloncesto-equipo-v1';
   const $view = document.getElementById('view');
-  const $dlg = document.getElementById('dlg');
 
   // ---------- Datos ----------
   const blank = () => ({ version: 1, team: 'Mi equipo', players: [], trainings: [] });
@@ -147,45 +146,58 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
 
+  // Formularios y avisos: se muestran como una tarjeta en la propia página (no como ventana flotante),
+  // para que el teclado del móvil no tape lo que se escribe.
+  const $panel = document.getElementById('panel');
+  function openPanel(html, onClick) {
+    $panel.innerHTML = `<div class="card panel">${html}</div>`;
+    $panel.onclick = onClick;
+    $panel.hidden = false;
+    $view.hidden = true;
+    window.scrollTo(0, 0);
+  }
+  function closePanel() {
+    $panel.hidden = true;
+    $panel.innerHTML = '';
+    $view.hidden = false;
+  }
+
   function confirmDlg(text, okLabel = 'Borrar') {
     return new Promise(resolve => {
-      $dlg.innerHTML = `
+      openPanel(`
         <p>${esc(text)}</p>
         <div class="row" style="justify-content:flex-end">
-          <button class="btn" data-r="0">Cancelar</button>
-          <button class="btn primary" data-r="1">${esc(okLabel)}</button>
-        </div>`;
-      $dlg.onclick = ev => {
+          <button type="button" class="btn" data-r="0">Cancelar</button>
+          <button type="button" class="btn primary" data-r="1">${esc(okLabel)}</button>
+        </div>`, ev => {
         const b = ev.target.closest('[data-r]');
         if (!b) return;
-        $dlg.close();
+        closePanel();
         resolve(b.dataset.r === '1');
-      };
-      $dlg.onclose = () => resolve(false);
-      $dlg.showModal();
+      });
     });
   }
 
   function playerForm(p) {
     const isNew = !p;
-    $dlg.innerHTML = `
-      <form method="dialog" id="pf">
+    openPanel(`
+      <form id="pf">
         <h2>${isNew ? 'Nueva jugadora' : 'Editar jugadora'}</h2>
         <label class="field"><span>Nombre</span>
-          <input type="text" name="name" required maxlength="60" value="${esc(p?.name)}" autocomplete="off"></label>
+          <input type="text" name="name" required maxlength="60" value="${esc(p?.name)}" autocomplete="off" enterkeyhint="next"></label>
         <label class="field"><span>Dorsal (opcional)</span>
           <input type="number" name="number" min="0" max="99" inputmode="numeric" value="${esc(p?.number)}"></label>
         ${isNew ? `<label class="field"><span>Objetivos individuales (uno por línea, opcional)</span>
           <textarea name="goals" placeholder="Ej.: Mejorar el tiro libre&#10;Comunicar más en defensa"></textarea></label>` : ''}
         <div class="row" style="justify-content:flex-end">
-          <button class="btn" value="cancel" formnovalidate>Cancelar</button>
-          <button class="btn primary" value="ok">${isNew ? 'Añadir' : 'Guardar'}</button>
+          <button type="button" class="btn" data-cancel>Cancelar</button>
+          <button type="submit" class="btn primary">${isNew ? 'Añadir' : 'Guardar'}</button>
         </div>
-      </form>`;
-    $dlg.onclick = null;
-    $dlg.onclose = () => {
-      if ($dlg.returnValue !== 'ok') return;
-      const f = new FormData(document.getElementById('pf'));
+      </form>`, ev => { if (ev.target.closest('[data-cancel]')) closePanel(); });
+    const form = document.getElementById('pf');
+    form.onsubmit = ev => {
+      ev.preventDefault();
+      const f = new FormData(form);
       const name = String(f.get('name')).trim();
       if (!name) return;
       const number = String(f.get('number') || '').trim();
@@ -198,11 +210,9 @@
         p.name = name; p.number = number;
         toast('Guardado');
       }
-      save(); render();
+      closePanel(); save(); render();
     };
-    $dlg.returnValue = '';
-    $dlg.showModal();
-    $dlg.querySelector('input[name=name]').focus();
+    form.elements.name.focus();
   }
 
   const scale = (field, value, pid) => `
@@ -419,6 +429,7 @@
 
   let lastRoute = '';
   window.addEventListener('hashchange', () => {
+    if (!$panel.hidden) closePanel();
     render();
     if (location.hash !== lastRoute) window.scrollTo(0, 0);
     lastRoute = location.hash;
@@ -427,6 +438,7 @@
   // ---------- Eventos ----------
   document.querySelector('.tabs').addEventListener('click', ev => {
     const b = ev.target.closest('[data-tab]');
+    if (b && !$panel.hidden) closePanel();
     if (b) location.hash = '#/' + b.dataset.tab;
   });
 

@@ -62,10 +62,12 @@ h3 { font-size: 1rem; margin: 0 0 8px; }
 .btn:disabled { opacity: .5; }
 
 input[type=text], input[type=date], input[type=number], textarea, select {
+  color: var(--ink); -webkit-text-fill-color: var(--ink); font-size: 16px;
   width: 100%; border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; min-height: 44px; background: #fff;
 }
 textarea { min-height: 70px; resize: vertical; }
+::placeholder { color: #a39a93; -webkit-text-fill-color: #a39a93; opacity: 1; }
 label.field { display: block; margin-bottom: 12px; }
 label.field > span { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
 
@@ -138,11 +140,8 @@ label.field > span { display: block; font-size: .85rem; color: var(--muted); mar
 .tabs button span { font-size: 1.3rem; }
 .tabs button.active { color: var(--brand); font-weight: 600; }
 
-dialog {
-  border: 0; border-radius: var(--radius); padding: 18px;
-  width: min(92vw, 480px); max-height: 85vh;
-}
-dialog::backdrop { background: rgba(0,0,0,.35); }
+#panel { max-width: 720px; margin: 0 auto; padding: 16px; }
+.panel { border-color: var(--brand); }
 
 #toast {
   position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom));
