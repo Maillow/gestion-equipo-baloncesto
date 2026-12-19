@@ -6,7 +6,7 @@
   const $view = document.getElementById('view');
 
   // ---------- Datos ----------
-  const blank = () => ({ version: 1, team: 'Mi equipo', players: [], trainings: [] });
+  const blank = () => ({ version: 1, team: 'El meu equip', players: [], trainings: [] });
 
   function load() {
     try {
@@ -34,7 +34,7 @@
   function write(path, data) {
     queue[path] = (queue[path] || Promise.resolve())
       .then(() => data == null ? cloud.doc(path).delete() : cloud.doc(path).set(data))
-      .catch(e => { console.error(e); delete synced[path]; toast('No se pudo guardar en la nube'); });
+      .catch(e => { console.error(e); delete synced[path]; toast('No s\'ha pogut desar al núvol'); });
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* sin almacenamiento local */ }
@@ -86,18 +86,18 @@
   const fmtDate = iso => {
     if (!iso) return '';
     const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString('ca-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   };
   const initials = name => name.trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
   const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
-  const num = v => v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('es-ES');
+  const num = v => v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('ca-ES');
   const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
 
   const player = id => db.players.find(p => p.id === id);
   const training = id => db.trainings.find(t => t.id === id);
   const activeGoals = p => p.goals.filter(g => !g.archived);
   const sortedPlayers = () => [...db.players].sort((a, b) =>
-    (Number(a.number) || 999) - (Number(b.number) || 999) || a.name.localeCompare(b.name, 'es'));
+    (Number(a.number) || 999) - (Number(b.number) || 999) || a.name.localeCompare(b.name, 'ca'));
   const sortedTrainings = () => [...db.trainings].sort((a, b) => b.date.localeCompare(a.date));
 
   function entry(t, pid) {
@@ -162,12 +162,12 @@
     $view.hidden = false;
   }
 
-  function confirmDlg(text, okLabel = 'Borrar') {
+  function confirmDlg(text, okLabel = 'Esborra') {
     return new Promise(resolve => {
       openPanel(`
         <p>${esc(text)}</p>
         <div class="row" style="justify-content:flex-end">
-          <button type="button" class="btn" data-r="0">Cancelar</button>
+          <button type="button" class="btn" data-r="0">Cancel·la</button>
           <button type="button" class="btn primary" data-r="1">${esc(okLabel)}</button>
         </div>`, ev => {
         const b = ev.target.closest('[data-r]');
@@ -182,16 +182,16 @@
     const isNew = !p;
     openPanel(`
       <form id="pf">
-        <h2>${isNew ? 'Nueva jugadora' : 'Editar jugadora'}</h2>
-        <label class="field"><span>Nombre</span>
+        <h2>${isNew ? 'Nova jugadora' : 'Edita la jugadora'}</h2>
+        <label class="field"><span>Nom</span>
           <input type="text" name="name" required maxlength="60" value="${esc(p?.name)}" autocomplete="off" enterkeyhint="next"></label>
         <label class="field"><span>Dorsal (opcional)</span>
           <input type="number" name="number" min="0" max="99" inputmode="numeric" value="${esc(p?.number)}"></label>
-        ${isNew ? `<label class="field"><span>Objetivos individuales (uno por línea, opcional)</span>
-          <textarea name="goals" placeholder="Ej.: Mejorar el tiro libre&#10;Comunicar más en defensa"></textarea></label>` : ''}
+        ${isNew ? `<label class="field"><span>Objectius individuals (un per línia, opcional)</span>
+          <textarea name="goals" placeholder="Ex.: Millorar el tir lliure&#10;Comunicar més en defensa"></textarea></label>` : ''}
         <div class="row" style="justify-content:flex-end">
-          <button type="button" class="btn" data-cancel>Cancelar</button>
-          <button type="submit" class="btn primary">${isNew ? 'Añadir' : 'Guardar'}</button>
+          <button type="button" class="btn" data-cancel>Cancel·la</button>
+          <button type="submit" class="btn primary">${isNew ? 'Afegeix' : 'Desa'}</button>
         </div>
       </form>`, ev => { if (ev.target.closest('[data-cancel]')) closePanel(); });
     const form = document.getElementById('pf');
@@ -205,10 +205,10 @@
         const goals = String(f.get('goals') || '').split('\n').map(s => s.trim()).filter(Boolean)
           .map(text => ({ id: uid(), text, archived: false }));
         db.players.push({ id: uid(), name, number, goals });
-        toast('Jugadora añadida');
+        toast('Jugadora afegida');
       } else {
         p.name = name; p.number = number;
-        toast('Guardado');
+        toast('Desat');
       }
       closePanel(); save(); render();
     };
@@ -226,16 +226,16 @@
     entrenos() {
       const list = sortedTrainings();
       return `
-        <div class="row spread"><h2>Entrenamientos</h2>
-          <button class="btn primary" data-act="new-training">+ Nuevo entreno</button></div>
-        ${db.players.length === 0 ? `<div class="card muted">Primero añade a tus jugadoras en la pestaña <b>Jugadoras</b>.</div>` : ''}
-        ${list.length === 0 ? `<div class="empty">Aún no hay entrenamientos.</div>` :
+        <div class="row spread"><h2>Entrenaments</h2>
+          <button class="btn primary" data-act="new-training">+ Nou entrenament</button></div>
+        ${db.players.length === 0 ? `<div class="card muted">Primer afegeix les teves jugadores a la pestanya <b>Jugadores</b>.</div>` : ''}
+        ${list.length === 0 ? `<div class="empty">Encara no hi ha entrenaments.</div>` :
           list.map(t => {
             const present = db.players.filter(p => t.entries[p.id]?.present !== false).length;
             const rated = db.players.filter(p => t.entries[p.id]?.present !== false && t.entries[p.id]?.rating != null).length;
             return `<div class="card clickable" data-go="#/entreno/${t.id}">
               <div class="row spread"><b>${esc(fmtDate(t.date))}</b>
-                <span class="pill ${rated && rated === present ? 'ok' : ''}">${rated}/${present} valoradas</span></div>
+                <span class="pill ${rated && rated === present ? 'ok' : ''}">${rated}/${present} valorades</span></div>
               ${t.note ? `<div class="muted" style="margin-top:4px">${esc(t.note)}</div>` : ''}
             </div>`;
           }).join('')}`;
@@ -243,43 +243,43 @@
 
     entreno(id) {
       const t = training(id);
-      if (!t) return `<div class="empty">Ese entreno no existe.</div>`;
+      if (!t) return `<div class="empty">Aquest entrenament no existeix.</div>`;
       const players = sortedPlayers();
       return `
-        <div class="row spread"><button class="btn small" data-go="#/entrenos">← Entrenos</button>
-          <button class="btn small danger" data-act="del-training" data-id="${t.id}">Borrar entreno</button></div>
+        <div class="row spread"><button class="btn small" data-go="#/entrenos">← Entrenaments</button>
+          <button class="btn small danger" data-act="del-training" data-id="${t.id}">Esborra l'entrenament</button></div>
         <div class="card" style="margin-top:12px">
-          <label class="field"><span>Fecha</span>
+          <label class="field"><span>Data</span>
             <input type="date" data-tfield="date" value="${esc(t.date)}"></label>
-          <label class="field" style="margin:0"><span>Notas del entreno (opcional)</span>
-            <textarea data-tfield="note" placeholder="Qué se trabajó, incidencias…">${esc(t.note)}</textarea></label>
+          <label class="field" style="margin:0"><span>Notes de l'entrenament (opcional)</span>
+            <textarea data-tfield="note" placeholder="Què s'ha treballat, incidències…">${esc(t.note)}</textarea></label>
         </div>
-        ${players.length === 0 ? `<div class="empty">No hay jugadoras. Añádelas en la pestaña Jugadoras.</div>` : ''}
+        ${players.length === 0 ? `<div class="empty">No hi ha jugadores. Afegeix-les a la pestanya Jugadores.</div>` : ''}
         ${players.map(p => {
           const e = entry(t, p.id);
           const goals = p.goals.filter(g => !g.archived || e.goals[g.id] != null);
           return `<div class="card ${e.present ? '' : 'absent'}" id="p-${p.id}">
             <div class="row spread">
               <div class="row grow"><div class="avatar">${esc(p.number || initials(p.name))}</div><b class="grow">${esc(p.name)}</b></div>
-              <label class="switch"><input type="checkbox" data-act="present" data-pid="${p.id}" ${e.present ? 'checked' : ''}> Asiste</label>
+              <label class="switch"><input type="checkbox" data-act="present" data-pid="${p.id}" ${e.present ? 'checked' : ''}> Hi és</label>
             </div>
             ${e.present ? `
               <div style="margin-top:12px">
-                <div class="scale-label"><span>Valoración del entreno</span><b>${e.rating ?? '–'}/10</b></div>
+                <div class="scale-label"><span>Valoració de l'entrenament</span><b>${e.rating ?? '–'}/10</b></div>
                 ${scale('rating', e.rating, p.id)}
                 <div class="scale-label"><span>Actitud</span><b>${e.attitude ?? '–'}/10</b></div>
                 ${scale('attitude', e.attitude, p.id)}
-                <h3 style="margin-top:6px">Objetivos</h3>
-                ${goals.length === 0 ? `<div class="muted">Sin objetivos. Puedes añadirlos en su ficha.</div>` :
+                <h3 style="margin-top:6px">Objectius</h3>
+                ${goals.length === 0 ? `<div class="muted">Sense objectius. Els pots afegir a la seva fitxa.</div>` :
                   goals.map(g => {
                     const v = e.goals[g.id];
                     return `<div class="goal"><span class="txt">${esc(g.text)}</span>
                       <span class="tri">
-                        <button type="button" class="yes ${v === true ? 'on' : ''}" data-act="goal" data-pid="${p.id}" data-gid="${g.id}" data-v="1" aria-label="Cumplido">✓</button>
-                        <button type="button" class="no ${v === false ? 'on' : ''}" data-act="goal" data-pid="${p.id}" data-gid="${g.id}" data-v="0" aria-label="No cumplido">✗</button>
+                        <button type="button" class="yes ${v === true ? 'on' : ''}" data-act="goal" data-pid="${p.id}" data-gid="${g.id}" data-v="1" aria-label="Complert">✓</button>
+                        <button type="button" class="no ${v === false ? 'on' : ''}" data-act="goal" data-pid="${p.id}" data-gid="${g.id}" data-v="0" aria-label="No complert">✗</button>
                       </span></div>`;
                   }).join('')}
-              </div>` : `<div class="muted" style="margin-top:6px">No ha venido a este entreno.</div>`}
+              </div>` : `<div class="muted" style="margin-top:6px">No ha vingut a aquest entrenament.</div>`}
           </div>`;
         }).join('')}`;
     },
@@ -287,15 +287,15 @@
     jugadoras() {
       const list = sortedPlayers();
       return `
-        <div class="row spread"><h2>Jugadoras</h2>
-          <button class="btn primary" data-act="new-player">+ Añadir</button></div>
-        ${list.length === 0 ? `<div class="empty">Todavía no hay jugadoras.<br>Pulsa <b>+ Añadir</b> para empezar.</div>` :
+        <div class="row spread"><h2>Jugadores</h2>
+          <button class="btn primary" data-act="new-player">+ Afegeix</button></div>
+        ${list.length === 0 ? `<div class="empty">Encara no hi ha jugadores.<br>Prem <b>+ Afegeix</b> per començar.</div>` :
           list.map(p => {
             const s = statsFor(p);
             return `<div class="card clickable row" data-go="#/jugadora/${p.id}">
               <div class="avatar">${esc(p.number || initials(p.name))}</div>
               <div class="grow"><b>${esc(p.name)}</b>
-                <div class="muted">${activeGoals(p).length} objetivos · media ${num(s.rating)} · actitud ${num(s.attitude)}</div></div>
+                <div class="muted">${activeGoals(p).length} objectius · mitjana ${num(s.rating)} · actitud ${num(s.attitude)}</div></div>
               <span class="muted">›</span>
             </div>`;
           }).join('')}`;
@@ -303,47 +303,47 @@
 
     jugadora(id) {
       const p = player(id);
-      if (!p) return `<div class="empty">Esa jugadora no existe.</div>`;
+      if (!p) return `<div class="empty">Aquesta jugadora no existeix.</div>`;
       const s = statsFor(p);
       const active = activeGoals(p), archived = p.goals.filter(g => g.archived);
       const goalRow = g => {
         const gs = goalStats(p, g.id);
         return `<div class="goal"><div class="txt">${esc(g.text)}
-            <div class="muted">${gs.checked ? `${gs.met}/${gs.checked} cumplido` : 'Sin registros'}</div></div>
-          <button class="btn small" data-act="${g.archived ? 'unarchive' : 'archive'}-goal" data-gid="${g.id}">${g.archived ? 'Reactivar' : 'Conseguido / quitar'}</button>
-          ${gs.checked === 0 ? `<button class="btn small danger" data-act="del-goal" data-gid="${g.id}" aria-label="Borrar objetivo">🗑</button>` : ''}
+            <div class="muted">${gs.checked ? `${gs.met}/${gs.checked} complert` : 'Sense registres'}</div></div>
+          <button class="btn small" data-act="${g.archived ? 'unarchive' : 'archive'}-goal" data-gid="${g.id}">${g.archived ? 'Reactiva' : 'Aconseguit'}</button>
+          ${gs.checked === 0 ? `<button class="btn small danger" data-act="del-goal" data-gid="${g.id}" aria-label="Esborra l'objectiu">🗑</button>` : ''}
         </div>`;
       };
       return `
-        <div class="row spread"><button class="btn small" data-go="#/jugadoras">← Jugadoras</button>
-          <div class="row"><button class="btn small" data-act="edit-player" data-id="${p.id}">Editar</button>
-          <button class="btn small danger" data-act="del-player" data-id="${p.id}">Borrar</button></div></div>
+        <div class="row spread"><button class="btn small" data-go="#/jugadoras">← Jugadores</button>
+          <div class="row"><button class="btn small" data-act="edit-player" data-id="${p.id}">Edita</button>
+          <button class="btn small danger" data-act="del-player" data-id="${p.id}">Esborra</button></div></div>
         <div class="card" style="margin-top:12px">
           <div class="row"><div class="avatar">${esc(p.number || initials(p.name))}</div>
             <div><h2 style="margin:0">${esc(p.name)}</h2>${p.number ? `<div class="muted">Dorsal ${esc(p.number)}</div>` : ''}</div></div>
           <div class="stats">
-            <div class="stat"><b>${num(s.rating)}</b><span>Valoración media</span></div>
-            <div class="stat"><b>${num(s.attitude)}</b><span>Actitud media</span></div>
-            <div class="stat"><b>${pct(s.goals)}</b><span>Objetivos cumplidos</span></div>
+            <div class="stat"><b>${num(s.rating)}</b><span>Valoració mitjana</span></div>
+            <div class="stat"><b>${num(s.attitude)}</b><span>Actitud mitjana</span></div>
+            <div class="stat"><b>${pct(s.goals)}</b><span>Objectius complerts</span></div>
           </div>
-          <div class="muted" style="margin-top:8px">Asistencia: ${s.present}/${s.total} entrenos</div>
+          <div class="muted" style="margin-top:8px">Assistència: ${s.present}/${s.total} entrenaments</div>
         </div>
         <div class="card">
-          <h3>Objetivos individuales</h3>
-          ${active.length ? active.map(goalRow).join('') : `<div class="muted">Sin objetivos activos.</div>`}
+          <h3>Objectius individuals</h3>
+          ${active.length ? active.map(goalRow).join('') : `<div class="muted">Sense objectius actius.</div>`}
           <form class="row" id="goal-form" style="margin-top:10px">
-            <input type="text" name="g" placeholder="Nuevo objetivo…" maxlength="120" autocomplete="off">
-            <button class="btn primary">Añadir</button>
+            <input type="text" name="g" placeholder="Nou objectiu…" maxlength="120" autocomplete="off">
+            <button class="btn primary">Afegeix</button>
           </form>
-          ${archived.length ? `<details style="margin-top:10px"><summary class="muted">Objetivos anteriores (${archived.length})</summary>
+          ${archived.length ? `<details style="margin-top:10px"><summary class="muted">Objectius anteriors (${archived.length})</summary>
             ${archived.map(goalRow).join('')}</details>` : ''}
         </div>
         <div class="card">
           <h3>Historial</h3>
-          ${s.hist.length === 0 ? `<div class="muted">Aún no hay entrenos.</div>` : `
-          <table class="history"><thead><tr><th>Fecha</th><th>Valor.</th><th>Actitud</th><th>Objetivos</th></tr></thead><tbody>
+          ${s.hist.length === 0 ? `<div class="muted">Encara no hi ha entrenaments.</div>` : `
+          <table class="history"><thead><tr><th>Data</th><th>Valor.</th><th>Actitud</th><th>Objectius</th></tr></thead><tbody>
             ${s.hist.map(({ t, e }) => {
-              if (e.present === false) return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td><td colspan="3" class="muted">No vino</td></tr>`;
+              if (e.present === false) return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td><td colspan="3" class="muted">No va venir</td></tr>`;
               const vals = Object.values(e.goals || {}).filter(v => v != null);
               return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td>
                 <td>${e.rating ?? '–'}</td><td>${e.attitude ?? '–'}</td>
@@ -355,32 +355,32 @@
 
     resumen() {
       const list = sortedPlayers().map(p => ({ p, s: statsFor(p) }));
-      if (!list.length) return `<h2>Resumen</h2><div class="empty">Añade jugadoras y entrenos para ver el resumen.</div>`;
+      if (!list.length) return `<h2>Resum</h2><div class="empty">Afegeix jugadores i entrenaments per veure el resum.</div>`;
       const team = {
         rating: avg(list.map(x => x.s.rating).filter(v => v != null)),
         attitude: avg(list.map(x => x.s.attitude).filter(v => v != null)),
         goals: (() => { const m = list.reduce((a, x) => a + x.s.met, 0), c = list.reduce((a, x) => a + x.s.checked, 0); return c ? m / c : null; })()
       };
       return `
-        <h2>Resumen del equipo</h2>
+        <h2>Resum de l'equip</h2>
         <div class="card">
-          <div class="muted">${db.trainings.length} entrenos registrados</div>
+          <div class="muted">${db.trainings.length} entrenaments registrats</div>
           <div class="stats">
-            <div class="stat"><b>${num(team.rating)}</b><span>Valoración media</span></div>
-            <div class="stat"><b>${num(team.attitude)}</b><span>Actitud media</span></div>
-            <div class="stat"><b>${pct(team.goals)}</b><span>Objetivos cumplidos</span></div>
+            <div class="stat"><b>${num(team.rating)}</b><span>Valoració mitjana</span></div>
+            <div class="stat"><b>${num(team.attitude)}</b><span>Actitud mitjana</span></div>
+            <div class="stat"><b>${pct(team.goals)}</b><span>Objectius complerts</span></div>
           </div>
         </div>
         ${list.map(({ p, s }) => `
           <div class="card clickable" data-go="#/jugadora/${p.id}">
             <div class="row"><div class="avatar">${esc(p.number || initials(p.name))}</div><b class="grow">${esc(p.name)}</b>
-              <span class="muted">${s.present}/${s.total} asist.</span></div>
+              <span class="muted">${s.present}/${s.total} assist.</span></div>
             <div style="margin-top:10px">
-              <div class="scale-label"><span>Valoración</span><b>${num(s.rating)}</b></div>
+              <div class="scale-label"><span>Valoració</span><b>${num(s.rating)}</b></div>
               <div class="bar"><i style="width:${(s.rating || 0) * 10}%"></i></div>
               <div class="scale-label" style="margin-top:6px"><span>Actitud</span><b>${num(s.attitude)}</b></div>
               <div class="bar"><i style="width:${(s.attitude || 0) * 10}%"></i></div>
-              <div class="scale-label" style="margin-top:6px"><span>Objetivos cumplidos</span><b>${pct(s.goals)}</b></div>
+              <div class="scale-label" style="margin-top:6px"><span>Objectius complerts</span><b>${pct(s.goals)}</b></div>
               <div class="bar ok"><i style="width:${(s.goals || 0) * 100}%"></i></div>
             </div>
           </div>`).join('')}`;
@@ -388,25 +388,25 @@
 
     ajustes() {
       return `
-        <h2>Ajustes</h2>
+        <h2>Ajustos</h2>
         <div class="card">
-          <label class="field" style="margin:0"><span>Nombre del equipo</span>
+          <label class="field" style="margin:0"><span>Nom de l'equip</span>
             <input type="text" id="team-input" maxlength="40" value="${esc(db.team)}"></label>
         </div>
         <div class="card">
-          <h3>Copia de seguridad</h3>
+          <h3>Còpia de seguretat</h3>
           <p class="muted">${cloud
-            ? 'Los datos se guardan en tu cuenta de Claude, así que los verás igual desde el móvil o el ordenador. Aun así puedes guardar una copia.'
-            : 'Los datos se guardan solo en este navegador y en este dispositivo. Descarga una copia de vez en cuando, o úsala para pasar los datos a otro móvil u ordenador.'}</p>
+            ? 'Les dades es desen al teu compte de Claude, així que les veuràs igual des del mòbil o l\'ordinador. Tot i així, pots desar-ne una còpia.'
+            : 'Les dades només es desen en aquest navegador i en aquest dispositiu. Descarrega\'n una còpia de tant en tant, o fes-la servir per passar les dades a un altre mòbil o ordinador.'}</p>
           <div class="row wrap">
-            <button class="btn" data-act="export">⬇️ Descargar copia</button>
-            <label class="btn">⬆️ Cargar copia<input type="file" id="import" accept="application/json,.json" hidden></label>
+            <button class="btn" data-act="export">⬇️ Descarrega una còpia</button>
+            <label class="btn">⬆️ Carrega una còpia<input type="file" id="import" accept="application/json,.json" hidden></label>
           </div>
         </div>
         <div class="card">
-          <h3>Borrar todo</h3>
-          <p class="muted">Elimina todas las jugadoras y entrenos.</p>
-          <button class="btn danger" data-act="wipe">Borrar todos los datos</button>
+          <h3>Esborra-ho tot</h3>
+          <p class="muted">Elimina totes les jugadores i entrenaments.</p>
+          <button class="btn danger" data-act="wipe">Esborra totes les dades</button>
         </div>`;
     }
   };
@@ -419,9 +419,10 @@
   const tabOf = { entreno: 'entrenos', jugadora: 'jugadoras' };
 
   function render() {
+    if (db.team === 'Mi equipo') db.team = 'El meu equip'; // nom per defecte de la versió en castellà
     const { name, id } = route();
-    document.getElementById('team-name').textContent = db.team || 'Mi equipo';
-    document.title = `${db.team || 'Mi equipo'} · Baloncesto`;
+    document.getElementById('team-name').textContent = db.team || 'El meu equip';
+    document.title = `${db.team || 'El meu equip'} · Bàsquet`;
     $view.innerHTML = views[name](id);
     const tab = tabOf[name] || name;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -453,9 +454,9 @@
         db.trainings.push(t); save();
         location.hash = '#/entreno/' + t.id;
       } else if (a === 'del-training') {
-        if (await confirmDlg('¿Borrar este entreno y todas sus valoraciones?')) {
+        if (await confirmDlg('Vols esborrar aquest entrenament i totes les seves valoracions?')) {
           db.trainings = db.trainings.filter(t => t.id !== el.dataset.id); save();
-          location.hash = '#/entrenos'; toast('Entreno borrado');
+          location.hash = '#/entrenos'; toast('Entrenament esborrat');
         }
       } else if (a === 'set') {
         const e = entry(training(rid), el.dataset.pid);
@@ -473,15 +474,16 @@
         playerForm(player(el.dataset.id));
       } else if (a === 'del-player') {
         const p = player(el.dataset.id);
-        if (await confirmDlg(`¿Borrar a ${p.name}? También se borrarán sus valoraciones de todos los entrenos.`)) {
+        if (await confirmDlg(`Vols esborrar ${p.name}? També s'esborraran les seves valoracions de tots els entrenaments.`)) {
           db.players = db.players.filter(x => x.id !== p.id);
           db.trainings.forEach(t => delete t.entries[p.id]);
-          save(); location.hash = '#/jugadoras'; toast('Jugadora borrada');
+          save(); location.hash = '#/jugadoras'; toast('Jugadora esborrada');
         }
       } else if (a === 'archive-goal' || a === 'unarchive-goal') {
         const g = player(rid).goals.find(x => x.id === el.dataset.gid);
+        if (a === 'archive-goal' && !await confirmDlg(`Vols marcar «${g.text}» com a aconseguit? Passarà a objectius anteriors.`, 'Sí, aconseguit')) return;
         g.archived = a === 'archive-goal'; save(); render();
-        toast(g.archived ? 'Objetivo movido a anteriores' : 'Objetivo reactivado');
+        toast(g.archived ? 'Objectiu mogut a anteriors' : 'Objectiu reactivat');
       } else if (a === 'del-goal') {
         const p = player(rid);
         p.goals = p.goals.filter(x => x.id !== el.dataset.gid); save(); render();
@@ -489,15 +491,15 @@
         const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
-        link.download = `equipo-baloncesto-${today()}.json`;
+        link.download = `equip-basquet-${today()}.json`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
         if (window.claude) {
-          try { await navigator.clipboard.writeText(JSON.stringify(db)); toast('Copia copiada al portapapeles'); } catch (e) { /* nada */ }
+          try { await navigator.clipboard.writeText(JSON.stringify(db)); toast('Còpia copiada al porta-retalls'); } catch (e) { /* nada */ }
         }
       } else if (a === 'wipe') {
-        if (await confirmDlg('¿Seguro? Se borrarán todas las jugadoras y entrenos. Esto no se puede deshacer.', 'Borrar todo')) {
-          db = blank(); save(); render(); toast('Datos borrados');
+        if (await confirmDlg('N\'estàs segura? S\'esborraran totes les jugadores i entrenaments. No es pot desfer.', 'Esborra-ho tot')) {
+          db = blank(); save(); render(); toast('Dades esborrades');
         }
       }
       return;
@@ -511,21 +513,21 @@
     if (el.dataset.tfield) {
       const t = training(id);
       t[el.dataset.tfield] = el.dataset.tfield === 'date' ? (el.value || t.date) : el.value;
-      save(); toast('Guardado');
+      save(); toast('Desat');
     } else if (el.dataset.act === 'present') {
       entry(training(id), el.dataset.pid).present = el.checked;
       save(); render();
     } else if (el.id === 'team-input') {
-      db.team = el.value.trim() || 'Mi equipo'; save(); render(); toast('Guardado');
+      db.team = el.value.trim() || 'El meu equip'; save(); render(); toast('Desat');
     } else if (el.id === 'import' && el.files[0]) {
       try {
         const data = JSON.parse(await el.files[0].text());
         if (!Array.isArray(data.players) || !Array.isArray(data.trainings)) throw new Error('formato');
-        if (await confirmDlg('Esto sustituirá los datos actuales por los de la copia. ¿Continuar?', 'Cargar')) {
-          db = Object.assign(blank(), data); save(); render(); toast('Copia cargada');
+        if (await confirmDlg('Això substituirà les dades actuals per les de la còpia. Vols continuar?', 'Carrega')) {
+          db = Object.assign(blank(), data); save(); render(); toast('Còpia carregada');
         }
       } catch (e) {
-        toast('El archivo no es una copia válida');
+        toast('El fitxer no és una còpia vàlida');
       }
       el.value = '';
     }
