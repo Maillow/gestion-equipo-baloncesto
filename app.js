@@ -6,7 +6,7 @@
   const $view = document.getElementById('view');
 
   // ---------- Datos ----------
-  const blank = () => ({ version: 1, team: 'El meu equip', players: [], trainings: [] });
+  const blank = () => ({ version: 1, team: 'El meu equip', teamGoals: [], players: [], trainings: [] });
 
   function load() {
     try {
@@ -26,7 +26,7 @@
   const queue = {};              // una escritura a la vez por documento
 
   function cloudDocs() {
-    const out = { 'meta/equipo': { team: db.team, version: db.version } };
+    const out = { 'meta/equipo': { team: db.team, teamGoals: db.teamGoals, version: db.version } };
     for (const p of db.players) out['players/' + p.id] = p;
     for (const t of db.trainings) out['trainings/' + t.id] = t;
     return out;
@@ -63,6 +63,7 @@
       else {
         db = Object.assign(blank(), {
           team: meta.exists ? meta.data().team : db.team,
+          teamGoals: meta.exists ? structuredClone(meta.data().teamGoals || []) : db.teamGoals,
           players: ps.docs.map(d => structuredClone(d.data())),
           trainings: ts.docs.map(d => structuredClone(d.data()))
         });
@@ -221,6 +222,25 @@
         `<button type="button" class="${value === n ? 'on' : ''}" data-act="set" data-field="${field}" data-pid="${pid}" data-v="${n}" aria-pressed="${value === n}">${n}</button>`).join('')}
     </div>`;
 
+  // Objetivos de equipo: los crea la entrenadora y los ven todas las jugadoras
+  function teamGoalsCard() {
+    const goals = db.teamGoals || [];
+    const active = goals.filter(g => !g.archived), done = goals.filter(g => g.archived);
+    const row = g => `<div class="goal"><span class="txt">${esc(g.text)}</span>
+        <button class="btn small" data-act="${g.archived ? 'unarchive' : 'archive'}-tgoal" data-gid="${g.id}">${g.archived ? 'Reactiva' : 'Aconseguit'}</button>
+        <button class="btn small danger" data-act="del-tgoal" data-gid="${g.id}" aria-label="Esborra l'objectiu">🗑</button></div>`;
+    return `<div class="card">
+        <h3>Objectius d'equip</h3>
+        ${active.length ? active.map(row).join('') : `<div class="muted">Encara no hi ha objectius d'equip.</div>`}
+        <form class="row" id="tgoal-form" style="margin-top:10px">
+          <input type="text" name="g" placeholder="Nou objectiu d'equip…" maxlength="120" autocomplete="off">
+          <button class="btn primary">Afegeix</button>
+        </form>
+        ${done.length ? `<details style="margin-top:10px"><summary class="muted">Objectius aconseguits (${done.length})</summary>
+          ${done.map(row).join('')}</details>` : ''}
+      </div>`;
+  }
+
   // ---------- Vistas ----------
   const views = {
     entrenos() {
@@ -355,7 +375,7 @@
 
     resumen() {
       const list = sortedPlayers().map(p => ({ p, s: statsFor(p) }));
-      if (!list.length) return `<h2>Resum</h2><div class="empty">Afegeix jugadores i entrenaments per veure el resum.</div>`;
+      if (!list.length) return `<h2>Resum</h2>${teamGoalsCard()}<div class="empty">Afegeix jugadores i entrenaments per veure el resum.</div>`;
       const team = {
         rating: avg(list.map(x => x.s.rating).filter(v => v != null)),
         attitude: avg(list.map(x => x.s.attitude).filter(v => v != null)),
@@ -371,6 +391,7 @@
             <div class="stat"><b>${pct(team.goals)}</b><span>Objectius complerts</span></div>
           </div>
         </div>
+        ${teamGoalsCard()}
         ${list.map(({ p, s }) => `
           <div class="card clickable" data-go="#/jugadora/${p.id}">
             <div class="row"><div class="avatar">${esc(p.number || initials(p.name))}</div><b class="grow">${esc(p.name)}</b>
@@ -484,6 +505,15 @@
         if (a === 'archive-goal' && !await confirmDlg(`Vols marcar «${g.text}» com a aconseguit? Passarà a objectius anteriors.`, 'Sí, aconseguit')) return;
         g.archived = a === 'archive-goal'; save(); render();
         toast(g.archived ? 'Objectiu mogut a anteriors' : 'Objectiu reactivat');
+      } else if (a === 'archive-tgoal' || a === 'unarchive-tgoal') {
+        const g = db.teamGoals.find(x => x.id === el.dataset.gid);
+        if (a === 'archive-tgoal' && !await confirmDlg(`Vols marcar «${g.text}» com a aconseguit per l'equip?`, 'Sí, aconseguit')) return;
+        g.archived = a === 'archive-tgoal'; save(); render();
+        toast(g.archived ? 'Objectiu d\'equip aconseguit' : 'Objectiu reactivat');
+      } else if (a === 'del-tgoal') {
+        const g = db.teamGoals.find(x => x.id === el.dataset.gid);
+        if (!await confirmDlg(`Vols esborrar l'objectiu d'equip «${g.text}»?`)) return;
+        db.teamGoals = db.teamGoals.filter(x => x.id !== g.id); save(); render();
       } else if (a === 'del-goal') {
         const p = player(rid);
         p.goals = p.goals.filter(x => x.id !== el.dataset.gid); save(); render();
@@ -534,14 +564,15 @@
   });
 
   $view.addEventListener('submit', ev => {
-    if (ev.target.id !== 'goal-form') return;
+    const fid = ev.target.id;
+    if (fid !== 'goal-form' && fid !== 'tgoal-form') return;
     ev.preventDefault();
-    const input = ev.target.elements.g;
-    const text = input.value.trim();
+    const text = ev.target.elements.g.value.trim();
     if (!text) return;
-    player(route().id).goals.push({ id: uid(), text, archived: false });
+    const goal = { id: uid(), text, archived: false };
+    if (fid === 'tgoal-form') db.teamGoals.push(goal); else player(route().id).goals.push(goal);
     save(); render();
-    document.querySelector('#goal-form input')?.focus();
+    document.querySelector(`#${fid} input`)?.focus();
   });
 
   render();
