@@ -597,7 +597,7 @@
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvent = ev; if (route().name === 'ajustes') render(); });
   window.addEventListener('appinstalled', () => { installEvent = null; toast('App instal·lada'); });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
   function installCard() {
     if (standalone() || location.protocol === 'file:') return '';
     return `<div class="card"><h3>Instal·la l'app al mòbil</h3>
