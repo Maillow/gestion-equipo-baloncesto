@@ -19,21 +19,27 @@
     }
   }
   let db = load();
-
-  // Guardado: siempre en este navegador; además en la nube cuando la app se abre como página de Claude.
-  let cloud = null;              // espacio de datos en la nube, o null
+  // Guardado: siempre en este navegador; además en la nube (Firebase si está configurado,
+  // o el espacio de datos de Claude cuando la app se abre como página de Claude).
+  let cloud = null;              // { kind, set(path, data), del(path) }, o null
   let synced = {};               // 'colección/id' -> JSON guardado en la nube
   const queue = {};              // una escritura a la vez por documento
+  let fbUser = null;             // usuaria de Firebase con la sesión iniciada
+  let fbState = window.FIREBASE_CONFIG ? 'loading' : 'off'; // off | loading | signed-out | ok | denied | error
+  let fbApi = null, fbAuth = null;
+  const selfRatings = {};        // token -> { idEntreno: { rating, comment } }
+  const selfSubs = {};           // token -> función para dejar de escuchar
 
   function cloudDocs() {
     const out = { 'meta/equipo': { team: db.team, teamGoals: db.teamGoals, version: db.version } };
     for (const p of db.players) out['players/' + p.id] = p;
     for (const t of db.trainings) out['trainings/' + t.id] = t;
+    if (cloud?.kind === 'firebase') for (const p of db.players) if (p.token) out['fitxes/' + p.token] = fitxa(p);
     return out;
   }
   function write(path, data) {
     queue[path] = (queue[path] || Promise.resolve())
-      .then(() => data == null ? cloud.doc(path).delete() : cloud.doc(path).set(data))
+      .then(() => data == null ? cloud.del(path) : cloud.set(path, data))
       .catch(e => { console.error(e); delete synced[path]; toast('No s\'ha pogut desar al núvol'); });
   }
   function save() {
@@ -45,9 +51,31 @@
       if (synced[path] !== json) { synced[path] = json; write(path, JSON.parse(json)); }
     }
     for (const path of Object.keys(synced)) if (!(path in now)) { delete synced[path]; write(path, null); }
+    watchSelfRatings();
   }
 
-  async function connectCloud() {
+  // Carga lo guardado en la nube. Si está vacía, sube lo que hubiera en este navegador.
+  function adopt(c, ps, ts, meta) {
+    cloud = c;
+    const empty = !meta && ps.length === 0 && ts.length === 0;
+    if (empty) { save(); }
+    else {
+      db = Object.assign(blank(), {
+        team: meta ? meta.team : db.team,
+        teamGoals: meta ? structuredClone(meta.teamGoals || []) : db.teamGoals,
+        players: ps.map(d => structuredClone(d)),
+        trainings: ts.map(d => structuredClone(d))
+      });
+      synced = {};
+      for (const [path, data] of Object.entries(cloudDocs())) synced[path] = JSON.stringify(data);
+      try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* nada */ }
+      save(); // publica las fichas de las jugadoras si han cambiado
+    }
+    document.body.classList.add('cloud');
+    render();
+  }
+
+  async function connectClaude() {
     if (!window.claude?.use) return;
     let handle;
     try { handle = await window.claude.use('db'); } catch (e) { return; }
@@ -57,26 +85,75 @@
         handle.collection('players').get(), handle.collection('trainings').get(), handle.doc('meta/equipo').get()
       ]);
       if (ps.metadata?.fromCache || ts.metadata?.fromCache) return; // sin respuesta fiable: seguimos en local
-      cloud = handle;
-      const empty = !meta.exists && ps.docs.length === 0 && ts.docs.length === 0;
-      if (empty) { save(); }   // primera vez: sube lo que hubiera en este navegador
-      else {
-        db = Object.assign(blank(), {
-          team: meta.exists ? meta.data().team : db.team,
-          teamGoals: meta.exists ? structuredClone(meta.data().teamGoals || []) : db.teamGoals,
-          players: ps.docs.map(d => structuredClone(d.data())),
-          trainings: ts.docs.map(d => structuredClone(d.data()))
-        });
-        synced = {};
-        for (const [path, data] of Object.entries(cloudDocs())) synced[path] = JSON.stringify(data);
-        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* nada */ }
-        render();
-      }
-      document.body.classList.add('cloud');
+      adopt({ kind: 'claude', set: (p, d) => handle.doc(p).set(d), del: p => handle.doc(p).delete() },
+        ps.docs.map(d => d.data()), ts.docs.map(d => d.data()), meta.exists ? meta.data() : null);
     } catch (e) {
       console.error(e);
     }
   }
+
+  async function connectFirebase() {
+    try {
+      fbApi = await import('./vendor/firebase.js');
+    } catch (e) { console.error(e); fbState = 'error'; render(); return; }
+    const F = fbApi;
+    const app = F.initializeApp(window.FIREBASE_CONFIG);
+    fbAuth = F.getAuth(app);
+    const fdb = F.initializeFirestore(app, {});
+    if (/[?&]emu\b/.test(location.search)) {
+      F.connectAuthEmulator(fbAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      F.connectFirestoreEmulator(fdb, '127.0.0.1', 8080);
+    }
+    F.getRedirectResult(fbAuth).catch(e => console.error(e));
+    const ref = path => F.doc(fdb, ...path.split('/'));
+    const fbCloud = {
+      kind: 'firebase', fdb,
+      set: (p, d) => F.setDoc(ref(p), d),
+      del: p => F.deleteDoc(ref(p))
+    };
+    F.onAuthStateChanged(fbAuth, async user => {
+      fbUser = user;
+      if (!user) { cloud = null; fbState = 'signed-out'; render(); return; }
+      try {
+        const [ps, ts, meta] = await Promise.all([
+          F.getDocs(F.collection(fdb, 'players')), F.getDocs(F.collection(fdb, 'trainings')), F.getDoc(ref('meta/equipo'))
+        ]);
+        fbState = 'ok';
+        adopt(fbCloud, ps.docs.map(d => d.data()), ts.docs.map(d => d.data()), meta.exists() ? meta.data() : null);
+      } catch (e) {
+        console.error(e);
+        fbState = e.code === 'permission-denied' ? 'denied' : 'error';
+        render();
+      }
+    });
+  }
+
+  async function signIn() {
+    const F = fbApi, provider = new F.GoogleAuthProvider();
+    try { await F.signInWithPopup(fbAuth, provider); }
+    catch (e) {
+      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') await F.signInWithRedirect(fbAuth, provider);
+      else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') { console.error(e); toast('No s\'ha pogut iniciar la sessió'); }
+    }
+  }
+
+  // Autovaloraciones que envían las jugadoras desde su enlace
+  function watchSelfRatings() {
+    if (cloud?.kind !== 'firebase') return;
+    const F = fbApi, tokens = new Set(db.players.map(p => p.token).filter(Boolean));
+    for (const tk of Object.keys(selfSubs)) if (!tokens.has(tk)) { selfSubs[tk](); delete selfSubs[tk]; delete selfRatings[tk]; }
+    for (const tk of tokens) {
+      if (selfSubs[tk]) continue;
+      selfSubs[tk] = F.onSnapshot(F.collection(cloud.fdb, 'autovaloracions', tk, 'entrenos'), snap => {
+        selfRatings[tk] = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
+        const r = route();
+        if ((r.name === 'jugadora' || r.name === 'entreno') && $panel.hidden) render();
+      }, e => console.error(e));
+    }
+  }
+  const selfOf = (p, tid) => (p.token && selfRatings[p.token]?.[tid]) || null;
+
+  function connectCloud() { return window.FIREBASE_CONFIG ? connectFirebase() : connectClaude(); }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const today = () => {
@@ -136,6 +213,37 @@
     }
     return { met, checked };
   }
+
+  function teamStats() {
+    const list = db.players.map(statsFor);
+    const m = list.reduce((a, x) => a + x.met, 0), c = list.reduce((a, x) => a + x.checked, 0);
+    return {
+      rating: avg(list.map(x => x.rating).filter(v => v != null)),
+      attitude: avg(list.map(x => x.attitude).filter(v => v != null)),
+      goals: c ? m / c : null
+    };
+  }
+
+  // Ficha que ve cada jugadora con su enlace: solo sus datos, las medias del equipo y los objetivos de equipo
+  function fitxa(p) {
+    const s = statsFor(p), team = teamStats();
+    const r1 = v => v == null ? null : Math.round(v * 10) / 10;
+    return {
+      team: db.team, name: p.name, number: p.number || '',
+      stats: { rating: r1(s.rating), attitude: r1(s.attitude), goals: s.goals == null ? null : Math.round(s.goals * 100) / 100, present: s.present, total: s.total },
+      teamStats: { rating: r1(team.rating), attitude: r1(team.attitude) },
+      teamGoals: (db.teamGoals || []).map(g => ({ text: g.text, done: !!g.archived })),
+      goals: p.goals.map(g => ({ text: g.text, done: !!g.archived, ...goalStats(p, g.id) })),
+      hist: s.hist.map(({ t, e }) => {
+        const vals = Object.values(e.goals || {}).filter(v => v != null);
+        return e.present === false ? { id: t.id, date: t.date, present: false }
+          : { id: t.id, date: t.date, present: true, rating: e.rating ?? null, attitude: e.attitude ?? null, met: vals.filter(Boolean).length, checked: vals.length };
+      })
+    };
+  }
+
+  const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+  const shareUrl = p => new URL('jugadora.html#' + p.token, location.href.split('#')[0]).href;
 
   // ---------- Utilidades de interfaz ----------
   let toastTimer;
@@ -241,6 +349,39 @@
       </div>`;
   }
 
+  // Lo que la jugadora ha valorado ella misma desde su enlace
+  function selfCard(p) {
+    if (cloud?.kind !== 'firebase' || !p.token) return '';
+    const own = selfRatings[p.token] || {};
+    const rows = sortedTrainings().filter(t => own[t.id]?.rating != null || own[t.id]?.comment);
+    const mine = avg(rows.map(t => own[t.id].rating).filter(v => v != null));
+    return `<div class="card">
+        <h3>Les seves autovaloracions</h3>
+        ${rows.length === 0 ? `<div class="muted">Encara no ha valorat cap entrenament.</div>` : `
+        <div class="muted" style="margin-bottom:6px">Mitjana que es posa ella: <b>${num(mine)}</b> · la teva: <b>${num(statsFor(p).rating)}</b></div>
+        ${rows.map(t => {
+          const o = own[t.id], e = t.entries[p.id];
+          return `<div class="goal"><div class="txt"><b>${esc(fmtDate(t.date))}</b>
+              ${o.comment ? `<div class="muted">«${esc(o.comment)}»</div>` : ''}</div>
+            <span class="pill">Ella ${o.rating ?? '–'}</span><span class="pill">Tu ${e?.rating ?? '–'}</span></div>`;
+        }).join('')}`}
+      </div>`;
+  }
+
+  // Aviso para iniciar sesión cuando la app usa Firebase
+  function cloudBanner() {
+    const msg = {
+      loading: 'Connectant amb el núvol…',
+      'signed-out': 'Inicia la sessió amb Google per desar i veure les dades a qualsevol dispositiu.',
+      denied: `Aquest compte (${esc(fbUser?.email || '')}) no té permís per gestionar l'equip.`,
+      error: 'No s\'ha pogut connectar amb el núvol. Les dades es desen només en aquest dispositiu.'
+    }[fbState];
+    if (!msg) return '';
+    return `<div class="card banner"><div>${msg}</div>
+      ${fbState === 'signed-out' ? `<button class="btn primary" data-act="sign-in" style="margin-top:8px">Inicia la sessió amb Google</button>` : ''}
+      ${fbState === 'denied' ? `<button class="btn" data-act="sign-out" style="margin-top:8px">Tanca la sessió</button>` : ''}</div>`;
+  }
+
   // ---------- Vistas ----------
   const views = {
     entrenos() {
@@ -285,7 +426,7 @@
             </div>
             ${e.present ? `
               <div style="margin-top:12px">
-                <div class="scale-label"><span>Valoració de l'entrenament</span><b>${e.rating ?? '–'}/10</b></div>
+                <div class="scale-label"><span>Valoració de l'entrenament${selfOf(p, t.id)?.rating != null ? ` <span class="pill">Ella s'ha posat ${selfOf(p, t.id).rating}</span>` : ''}</span><b>${e.rating ?? '–'}/10</b></div>
                 ${scale('rating', e.rating, p.id)}
                 <div class="scale-label"><span>Actitud</span><b>${e.attitude ?? '–'}/10</b></div>
                 ${scale('attitude', e.attitude, p.id)}
@@ -348,6 +489,13 @@
           </div>
           <div class="muted" style="margin-top:8px">Assistència: ${s.present}/${s.total} entrenaments</div>
         </div>
+        ${cloud?.kind === 'firebase' ? `<div class="card">
+          <h3>Enllaç de la jugadora</h3>
+          <p class="muted">${p.token ? 'Amb aquest enllaç veu les seves dades, les mitjanes i els objectius de l\'equip, i pot posar la seva valoració de cada entrenament.' : 'Crea un enllaç perquè vegi les seves dades i pugui valorar els entrenaments. No cal que tingui cap compte.'}</p>
+          <div class="row wrap"><button class="btn primary" data-act="share" data-id="${p.id}">🔗 ${p.token ? 'Comparteix l\'enllaç' : 'Crea i comparteix l\'enllaç'}</button>
+          ${p.token ? `<button class="btn small" data-act="new-token" data-id="${p.id}">Canvia l'enllaç</button>` : ''}</div>
+        </div>` : ''}
+        ${selfCard(p)}
         <div class="card">
           <h3>Objectius individuals</h3>
           ${active.length ? active.map(goalRow).join('') : `<div class="muted">Sense objectius actius.</div>`}
@@ -361,13 +509,14 @@
         <div class="card">
           <h3>Historial</h3>
           ${s.hist.length === 0 ? `<div class="muted">Encara no hi ha entrenaments.</div>` : `
-          <table class="history"><thead><tr><th>Data</th><th>Valor.</th><th>Actitud</th><th>Objectius</th></tr></thead><tbody>
+          <table class="history"><thead><tr><th>Data</th><th>Valor.</th><th>Actitud</th><th>Objectius</th>${p.token ? '<th>Ella</th>' : ''}</tr></thead><tbody>
             ${s.hist.map(({ t, e }) => {
-              if (e.present === false) return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td><td colspan="3" class="muted">No va venir</td></tr>`;
+              const own = p.token ? `<td>${selfOf(p, t.id)?.rating ?? '–'}</td>` : '';
+              if (e.present === false) return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td><td colspan="3" class="muted">No va venir</td>${own}</tr>`;
               const vals = Object.values(e.goals || {}).filter(v => v != null);
               return `<tr><td><a href="#/entreno/${t.id}">${esc(fmtDate(t.date))}</a></td>
                 <td>${e.rating ?? '–'}</td><td>${e.attitude ?? '–'}</td>
-                <td>${vals.length ? `${vals.filter(Boolean).length}/${vals.length}` : '–'}</td></tr>`;
+                <td>${vals.length ? `${vals.filter(Boolean).length}/${vals.length}` : '–'}</td>${own}</tr>`;
             }).join('')}
           </tbody></table>`}
         </div>`;
@@ -376,11 +525,7 @@
     resumen() {
       const list = sortedPlayers().map(p => ({ p, s: statsFor(p) }));
       if (!list.length) return `<h2>Resum</h2>${teamGoalsCard()}<div class="empty">Afegeix jugadores i entrenaments per veure el resum.</div>`;
-      const team = {
-        rating: avg(list.map(x => x.s.rating).filter(v => v != null)),
-        attitude: avg(list.map(x => x.s.attitude).filter(v => v != null)),
-        goals: (() => { const m = list.reduce((a, x) => a + x.s.met, 0), c = list.reduce((a, x) => a + x.s.checked, 0); return c ? m / c : null; })()
-      };
+      const team = teamStats();
       return `
         <h2>Resum de l'equip</h2>
         <div class="card">
@@ -416,7 +561,9 @@
         </div>
         <div class="card">
           <h3>Còpia de seguretat</h3>
-          <p class="muted">${cloud
+          <p class="muted">${cloud?.kind === 'firebase'
+            ? `Les dades es desen al núvol amb el teu compte de Google (${esc(fbUser?.email || '')}), així que les veuràs igual des del mòbil o l'ordinador. Tot i així, pots desar-ne una còpia.`
+            : cloud
             ? 'Les dades es desen al teu compte de Claude, així que les veuràs igual des del mòbil o l\'ordinador. Tot i així, pots desar-ne una còpia.'
             : 'Les dades només es desen en aquest navegador i en aquest dispositiu. Descarrega\'n una còpia de tant en tant, o fes-la servir per passar les dades a un altre mòbil o ordinador.'}</p>
           <div class="row wrap">
@@ -424,6 +571,9 @@
             <label class="btn">⬆️ Carrega una còpia<input type="file" id="import" accept="application/json,.json" hidden></label>
           </div>
         </div>
+        ${cloud?.kind === 'firebase' ? `<div class="card"><h3>Sessió</h3>
+          <p class="muted">Has iniciat la sessió com a ${esc(fbUser?.email || '')}.</p>
+          <button class="btn" data-act="sign-out">Tanca la sessió</button></div>` : ''}
         <div class="card">
           <h3>Esborra-ho tot</h3>
           <p class="muted">Elimina totes les jugadores i entrenaments.</p>
@@ -444,7 +594,7 @@
     const { name, id } = route();
     document.getElementById('team-name').textContent = db.team || 'El meu equip';
     document.title = `${db.team || 'El meu equip'} · Bàsquet`;
-    $view.innerHTML = views[name](id);
+    $view.innerHTML = cloudBanner() + views[name](id);
     const tab = tabOf[name] || name;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   }
@@ -489,6 +639,25 @@
         const v = el.dataset.v === '1';
         e.goals[el.dataset.gid] = e.goals[el.dataset.gid] === v ? null : v;
         save(); render();
+      } else if (a === 'sign-in') {
+        signIn();
+      } else if (a === 'sign-out') {
+        fbApi.signOut(fbAuth);
+      } else if (a === 'share' || a === 'new-token') {
+        const p = player(el.dataset.id);
+        if (a === 'new-token') {
+          if (!await confirmDlg(`L'enllaç antic de ${p.name} deixarà de funcionar i les seves autovaloracions anteriors ja no es veuran. Vols crear-ne un de nou?`, 'Canvia l\'enllaç')) return;
+          p.token = newToken(); save(); render(); toast('Enllaç nou creat');
+          return;
+        }
+        if (!p.token) { p.token = newToken(); save(); render(); }
+        const url = shareUrl(p);
+        if (navigator.share) {
+          try { await navigator.share({ title: `${db.team} · ${p.name}`, text: `Hola ${p.name}! Aquí pots veure com vas i valorar els entrenaments:`, url }); } catch (e) { /* cancel·lat */ }
+        } else {
+          try { await navigator.clipboard.writeText(url); toast('Enllaç copiat'); }
+          catch (e) { openPanel(`<p>Copia aquest enllaç i envia'l a ${esc(p.name)}:</p><input type="text" readonly value="${esc(url)}" style="width:100%"><div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn primary" data-r>D'acord</button></div>`, ev => { if (ev.target.closest('[data-r]')) closePanel(); }); }
+        }
       } else if (a === 'new-player') {
         playerForm(null);
       } else if (a === 'edit-player') {

@@ -1,0 +1,34 @@
+rules_version = '2';
+// Regles de seguretat de la base de dades de l'equip.
+// - Només l'entrenadora (el seu compte de Google) pot llegir i canviar les dades de l'equip.
+// - Cada jugadora, amb el codi secret del seu enllaç, pot llegir la seva fitxa
+//   i escriure les seves autovaloracions. No pot llistar les fitxes de les altres.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isCoach() {
+      // El correu de l'entrenadora es guarda al document config/coach (camp "email"),
+      // que es crea des de la consola de Firebase. Així no queda escrit al codi.
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email == get(/databases/$(database)/documents/config/coach).data.email;
+    }
+
+    match /{document=**} {
+      allow read, write: if isCoach();
+    }
+
+    match /fitxes/{token} {
+      allow get: if true;
+    }
+
+    match /autovaloracions/{token}/entrenos/{tid} {
+      allow read: if true;
+      allow create, update: if exists(/databases/$(database)/documents/fitxes/$(token))
+        && tid.size() <= 40
+        && request.resource.data.keys().hasOnly(['rating', 'comment', 'at'])
+        && (request.resource.data.rating == null
+            || (request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 10))
+        && request.resource.data.comment is string && request.resource.data.comment.size() <= 500
+        && request.resource.data.at is string && request.resource.data.at.size() <= 40;
+    }
+  }
+}

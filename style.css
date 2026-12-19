@@ -151,3 +151,6 @@ label.field > span { display: block; font-size: .85rem; color: var(--muted); mar
 }
 #toast.show { opacity: 1; }
 
+
+/* Aviso de sesión en la nube */
+.card.banner { border-color: var(--brand); background: var(--brand-soft); }
