@@ -151,6 +151,14 @@
       }, e => console.error(e));
     }
   }
+  // Esborra les autovaloracions d'un enllaç (quan s'esborra la jugadora o se li canvia l'enllaç)
+  function deleteSelfRatings(token) {
+    if (cloud?.kind !== 'firebase' || !token) return;
+    const F = fbApi, docs = Object.keys(selfRatings[token] || {});
+    if (selfSubs[token]) { selfSubs[token](); delete selfSubs[token]; }
+    delete selfRatings[token];
+    for (const tid of docs) F.deleteDoc(F.doc(cloud.fdb, 'autovaloracions', token, 'entrenos', tid)).catch(e => console.error(e));
+  }
   const selfOf = (p, tid) => (p.token && selfRatings[p.token]?.[tid]) || null;
 
   function connectCloud() { return window.FIREBASE_CONFIG ? connectFirebase() : connectClaude(); }
@@ -555,6 +563,7 @@
     ajustes() {
       return `
         <h2>Ajustos</h2>
+        ${installCard()}
         <div class="card">
           <label class="field" style="margin:0"><span>Nom de l'equip</span>
             <input type="text" id="team-input" maxlength="40" value="${esc(db.team)}"></label>
@@ -581,6 +590,23 @@
         </div>`;
     }
   };
+
+  // ---------- Instal·lar l'app al mòbil ----------
+  let installEvent = null;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEvent = ev; if (route().name === 'ajustes') render(); });
+  window.addEventListener('appinstalled', () => { installEvent = null; toast('App instal·lada'); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
+  function installCard() {
+    if (standalone() || location.protocol === 'file:') return '';
+    return `<div class="card"><h3>Instal·la l'app al mòbil</h3>
+      ${installEvent ? `<p class="muted">Tindràs la icona a la pantalla d'inici i s'obrirà com una app.</p>
+        <button class="btn primary" data-act="install">📲 Instal·la l'app</button>`
+      : isIOS ? `<p class="muted">A l'iPhone, obre aquesta pàgina amb <b>Safari</b>, prem el botó <b>Comparteix</b> (el quadrat amb la fletxa) i tria <b>Afegeix a la pantalla d'inici</b>.</p>`
+      : `<p class="muted">Obre el menú del navegador (⋮) i tria <b>Instal·la l'aplicació</b> o <b>Afegeix a la pantalla d'inici</b>.</p>`}
+    </div>`;
+  }
 
   // ---------- Router ----------
   function route() {
@@ -639,6 +665,8 @@
         const v = el.dataset.v === '1';
         e.goals[el.dataset.gid] = e.goals[el.dataset.gid] === v ? null : v;
         save(); render();
+      } else if (a === 'install') {
+        if (installEvent) { installEvent.prompt(); installEvent.userChoice.finally(() => { installEvent = null; render(); }); }
       } else if (a === 'sign-in') {
         signIn();
       } else if (a === 'sign-out') {
@@ -647,6 +675,7 @@
         const p = player(el.dataset.id);
         if (a === 'new-token') {
           if (!await confirmDlg(`L'enllaç antic de ${p.name} deixarà de funcionar i les seves autovaloracions anteriors ja no es veuran. Vols crear-ne un de nou?`, 'Canvia l\'enllaç')) return;
+          deleteSelfRatings(p.token);
           p.token = newToken(); save(); render(); toast('Enllaç nou creat');
           return;
         }
@@ -664,7 +693,9 @@
         playerForm(player(el.dataset.id));
       } else if (a === 'del-player') {
         const p = player(el.dataset.id);
-        if (await confirmDlg(`Vols esborrar ${p.name}? També s'esborraran les seves valoracions de tots els entrenaments.`)) {
+        const linkTxt = p.token ? ' El seu enllaç deixarà de funcionar i s\'esborraran les seves autovaloracions.' : '';
+        if (await confirmDlg(`Vols esborrar ${p.name}? També s'esborraran les seves valoracions de tots els entrenaments.${linkTxt} No es pot desfer.`)) {
+          if (p.token) deleteSelfRatings(p.token);
           db.players = db.players.filter(x => x.id !== p.id);
           db.trainings.forEach(t => delete t.entries[p.id]);
           save(); location.hash = '#/jugadoras'; toast('Jugadora esborrada');
@@ -698,6 +729,7 @@
         }
       } else if (a === 'wipe') {
         if (await confirmDlg('N\'estàs segura? S\'esborraran totes les jugadores i entrenaments. No es pot desfer.', 'Esborra-ho tot')) {
+          db.players.forEach(p => deleteSelfRatings(p.token));
           db = blank(); save(); render(); toast('Dades esborrades');
         }
       }
